@@ -135,6 +135,10 @@
   .dlg-actions .grow { flex: 1; }
   .btn.icon.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent), transparent 50%); background: var(--accent-soft); }
   .item { cursor: pointer; }
+  .item.locked .title::before { content: '🔒 '; }
+  .item.locked .text { font-style: italic; color: var(--muted); }
+  #viewer.locked .v-title::before { content: '🔒 '; }
+  #viewer.locked .v-text { color: var(--muted); font-style: italic; }
   .item:hover { border-color: color-mix(in srgb, var(--border), var(--accent) 35%); }
 
   #viewer { width: min(780px, calc(100vw - 32px)); max-height: calc(100vh - 48px); --vsize: 24px; }
@@ -306,10 +310,20 @@
     if (s < 86400) return Math.round(s / 3600) + ' h ago';
     return new Date(ts).toLocaleString();
   }
-  const normalize = (r) => ({
-    id: String(r.id), ts: Number(r.ts) || 0, app: String(r.app || 'Unknown'),
-    pkg: String(r.pkg || ''), title: String(r.title || ''), text: String(r.text || ''),
-  });
+  // Android 15+ hides notifications containing one-time codes from apps like MacroDroid.
+  const HIDDEN_RE = /^sensitive notification content hidden$/i;
+  const normalize = (r) => {
+    const it = {
+      id: String(r.id), ts: Number(r.ts) || 0, app: String(r.app || 'Unknown'),
+      pkg: String(r.pkg || ''), title: String(r.title || ''), text: String(r.text || ''),
+    };
+    if (HIDDEN_RE.test(it.text.trim())) {
+      it.locked = true;
+      it.title = it.title || 'One-time code received';
+      it.text = 'Android hides one-time codes from other apps, so the code stays on your phone. Check your phone to see it.';
+    }
+    return it;
+  };
   function latestByApp() {
     const m = {};
     for (const it of items.values()) if (!m[it.app] || it.ts > m[it.app]) m[it.app] = it.ts;
@@ -471,7 +485,7 @@
         const d = dayLabel(it.ts);
         if (d !== day) { html += `<div class="day">${esc(d)}</div>`; day = d; }
         const isNew = it.ts > (snapshot[it.app] || 0);
-        html += `<article class="item ${isNew ? 'new' : ''}" data-id="${esc(it.id)}" title="Click to read in large text">
+        html += `<article class="item ${isNew ? 'new' : ''} ${it.locked ? 'locked' : ''}" data-id="${esc(it.id)}" title="Click to read in large text">
             <div class="line1">
               ${selected === 'all' ? avatar(it.app, it.pkg, 'sm') + `<span class="appname">${esc(it.app)}</span>` : ''}
               <span class="title">${hl(it.title || (selected === 'all' ? '' : it.app), q)}</span>
@@ -569,8 +583,8 @@
       return;
     }
     for (const it of list) {
-      const n = new Notification(it.title ? `${it.app} · ${it.title}` : it.app, {
-        body: it.text.slice(0, 500),
+      const n = new Notification(it.locked ? `🔒 ${it.app} · One-time code received` : it.title ? `${it.app} · ${it.title}` : it.app, {
+        body: it.locked ? 'Check your phone for the code.' : it.text.slice(0, 500),
         tag: it.id,
       });
       n.onclick = (e) => { e.preventDefault(); window.focus(); openViewer(it.id); n.close(); };
@@ -628,6 +642,7 @@
     $('#vAv').innerHTML = avatar(it.app, it.pkg);
     $('#vApp').textContent = it.app;
     $('#vTime').textContent = new Date(it.ts).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    $('#viewer').classList.toggle('locked', !!it.locked);
     $('#vTitle').textContent = it.title;
     $('#vTitle').hidden = !it.title;
     $('#vText').textContent = it.text;
